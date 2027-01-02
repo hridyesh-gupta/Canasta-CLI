@@ -80,6 +80,27 @@ class TestFileVersusServer:
                my_cnf="[client]\ninnodb_buffer_pool_size = 4G\n")
         assert "my.cnf sets" not in "\n".join(doctor._db_tuning_lines(INST))
 
+    def test_the_last_of_two_values_is_the_one_configured(self, monkeypatch):
+        # MariaDB runs with the last value, so the first one is no drift.
+        _patch(monkeypatch, "MariaDB Server\t268435456\t2097152\n",
+               my_cnf="[client]\n\n[mysqld]\ninnodb_buffer_pool_size = 128M\n"
+                      "\n[mysqld]\ninnodb_buffer_pool_size = 256M\n")
+        assert "WARN" not in "\n".join(doctor._db_tuning_lines(INST))
+
+    def test_an_unapplied_edit_with_dashes_is_reported(self, monkeypatch):
+        # MariaDB reads innodb-buffer-pool-size as innodb_buffer_pool_size.
+        _patch(monkeypatch, "MariaDB Server\t%d\t2097152\n" % DEFAULT_POOL,
+               my_cnf="[mysqld]\ninnodb-buffer-pool-size = 256M\n")
+        out = "\n".join(doctor._db_tuning_lines(INST))
+        assert "WARN" in out and "my.cnf sets 256 MB" in out
+
+    def test_an_unapplied_edit_with_a_comment_is_reported(self, monkeypatch):
+        _patch(monkeypatch, "MariaDB Server\t%d\t2097152\n" % DEFAULT_POOL,
+               my_cnf="[mysqld]\n"
+                      "innodb_buffer_pool_size = 256M  # sized for 1 GB RAM\n")
+        out = "\n".join(doctor._db_tuning_lines(INST))
+        assert "WARN" in out and "my.cnf sets 256 MB" in out
+
 
 class TestBrokenClient:
     def test_an_unknown_variable_is_reported_with_its_consequence(

@@ -1354,12 +1354,20 @@ def _db_tuning_lines(inst):
     return lines
 
 
+# MariaDB reads "-" and "_" in an option name as the same character, and
+# allows a comment after the value.
+_MY_CNF_BUFFER_POOL = re.compile(
+    r"innodb[-_]buffer[-_]pool[-_]size\s*=\s*(\d+)\s*([kmgt]?)b?\s*(?:#.*)?$",
+    re.I)
+
+
 def _my_cnf_buffer_pool(path, host, inst):
     """innodb_buffer_pool_size as my.cnf sets it, in bytes, or None.
 
     Only a [mysqld]-section setting counts: the shipped file's [client]
     header is a group the server never reads, so a value under it is
-    inert and must not be reported as configured.
+    inert and must not be reported as configured. When the file sets the
+    value more than once, the server runs with the last one.
     """
     out = _helpers._capture_in_instance(
         path, host, inst.get("dockerHost"),
@@ -1367,6 +1375,7 @@ def _my_cnf_buffer_pool(path, host, inst):
     if not out:
         return None
     group = None
+    value = None
     for line in out.splitlines():
         stripped = line.strip()
         if stripped.startswith("[") and stripped.endswith("]"):
@@ -1374,14 +1383,12 @@ def _my_cnf_buffer_pool(path, host, inst):
             continue
         if group not in ("mysqld", "server", "mariadb", "mariadbd"):
             continue
-        match = re.match(
-            r"innodb_buffer_pool_size\s*=\s*(\d+)\s*([kmgt]?)b?\s*$",
-            stripped, re.I)
+        match = _MY_CNF_BUFFER_POOL.match(stripped)
         if match:
             scale = {"": 1, "k": 1024, "m": 1024 ** 2,
                      "g": 1024 ** 3, "t": 1024 ** 4}[match.group(2).lower()]
-            return int(match.group(1)) * scale
-    return None
+            value = int(match.group(1)) * scale
+    return value
 
 
 def _origin_tls_lines(inst):
